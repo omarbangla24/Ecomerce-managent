@@ -72,10 +72,10 @@ class Order extends Model
         return $this->hasMany(OrderItem::class);
     }
 
-    public function notes(): HasMany
-    {
-        return $this->hasMany(OrderNote::class);
-    }
+ public function notes(){ return $this->hasMany(\App\Models\OrderNote::class)->latest(); }
+public function internalNotes(){ return $this->notes()->where('type','internal'); }
+public function customerNotes(){ return $this->notes()->where('type','customer'); }
+
 
     public function activities(): HasMany
     {
@@ -178,6 +178,7 @@ class Order extends Model
     {
         return is_numeric($this->remote_id);
     }
+public function tasks(){ return $this->hasMany(\App\Models\OrderTask::class); }
 
     /**
      * Add inline note + activity log
@@ -215,4 +216,19 @@ class Order extends Model
 
         return $this;
     }
+    public function shipment() // latest shipment (Laravel 9+)
+{
+    return $this->hasOne(\App\Models\Shipment::class)->latestOfMany();
+}
+
+public function getConsignmentDisplayAttribute(): ?string
+{
+    return $this->consignment_id ?: $this->shipment?->consignment_id;
+}
+
+public function getTrackingDisplayAttribute(): ?string
+{
+    return $this->tracking_code ?: $this->shipment?->tracking_code;
+}
+
 }

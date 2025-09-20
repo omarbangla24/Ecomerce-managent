@@ -1,219 +1,267 @@
 @extends('layouts.app')
-@section('title','Orders')
+
+@section('title', 'Orders')
 
 @section('content')
-<div x-data="ordersIndex()" x-init="init()" class="space-y-4">
-  {{-- Filters --}}
-  <form method="GET" action="{{ route('orders.index') }}" class="grid grid-cols-1 md:grid-cols-6 gap-3">
-    <select name="site_id" class="input">
-      <option value="">All Sites</option>
-      @foreach($sites as $s)
-        <option value="{{ $s->id }}" @selected(request('site_id')==$s->id)>{{ $s->name }}</option>
-      @endforeach
-    </select>
+    <div class="space-y-4" x-data="{ selected: [] }">
+        <h1 class="text-2xl font-bold">Orders</h1>
 
-    <select name="status" class="input">
-      <option value="">All Status</option>
-      @foreach($statuses as $st)
-        <option value="{{ $st }}" @selected(request('status')==$st)>{{ $st }}</option>
-      @endforeach
-    </select>
-
-    <input type="date" name="from" value="{{ request('from') }}" class="input">
-    <input type="date" name="to" value="{{ request('to') }}" class="input">
-    <input type="text" name="consignment_id" value="{{ request('consignment_id') }}" placeholder="ConsignmentID" class="input">
-    <input type="text" name="search" value="{{ request('search') }}" placeholder="Search" class="input">
-
-    <div class="md:col-span-6 flex gap-2">
-      <button class="btn-primary">Filter</button>
-      <a href="{{ route('orders.export.csv', request()->query()) }}" class="inline-flex items-center rounded border px-4 py-2">Export CSV</a>
-
-      {{-- Bulk: Steadfast --}}
-      <button type="button" class="inline-flex items-center rounded border px-4 py-2"
-              @click="sendSelectedToCourier('steadfast')">Send to Steadfast</button>
-
-      {{-- Print --}}
-      <button type="button" class="inline-flex items-center rounded border px-4 py-2"
-              @click="openPrint()">Print</button>
-
-      {{-- Column menu --}}
-      <div class="ml-auto relative" @click.outside="showCols=false">
-        <button type="button" class="inline-flex items-center rounded border px-3 py-2" @click="showCols=!showCols">Columns</button>
-        <div x-show="showCols" class="absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 border rounded shadow p-2 z-10">
-          <template x-for="(label,key) in columns" :key="key">
-            <label class="flex items-center gap-2 text-sm py-1">
-              <input type="checkbox" :checked="visible[key]" @change="toggleCol(key)">
-              <span x-text="label"></span>
-            </label>
-          </template>
-        </div>
-      </div>
-    </div>
-  </form>
-
-  {{-- Table --}}
-  <div class="overflow-x-auto border rounded">
-    <table class="min-w-full text-sm">
-      <thead class="bg-gray-50 dark:bg-gray-800">
-        <tr>
-          <th class="px-3 py-2"><input type="checkbox" @change="toggleAll($event)"></th>
-          <template x-for="(label,key) in columns" :key="key">
-            <th class="px-3 py-2" x-show="visible[key]" x-text="label"></th>
-          </template>
-          <th class="px-3 py-2 text-right">Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        @foreach($orders as $o)
-          <tr class="border-t">
-            <td class="px-3 py-2">
-              <input type="checkbox" value="{{ $o->id }}" x-model="selected">
-            </td>
-
-            {{-- ID --}}
-            <td class="px-3 py-2" x-show="visible.id">{{ $o->id }}</td>
-
-            {{-- Site --}}
-            <td class="px-3 py-2" x-show="visible.site">{{ optional($o->site)->name }}</td>
-
-            {{-- Number --}}
-            <td class="px-3 py-2" x-show="visible.number">{{ $o->number ?? $o->remote_id }}</td>
-
-            {{-- Status (inline dropdown) --}}
-            <td class="px-3 py-2" x-show="visible.status">
-              <select class="input"
-                @change="updateStatus({{ $o->id }}, $event.target.value, $event.shiftKey)"
-              >
-                @foreach($statuses as $st)
-                  <option value="{{ $st }}" @selected($o->status===$st)>{{ $st }}</option>
+        {{-- Filters --}}
+        <form method="GET" action="{{ route('orders.index') }}" class="grid gap-3 md:grid-cols-6">
+            <select name="site_id" class="input">
+                <option value="">All Sites</option>
+                @foreach ($sites as $s)
+                    <option value="{{ $s->id }}" @selected(request('site_id') == $s->id)>{{ $s->name }}</option>
                 @endforeach
-              </select>
-              <div class="text-xs text-gray-500 mt-1">Shift+Change ⇒ also push to Woo</div>
-            </td>
+            </select>
+            <select name="status" class="input">
+                @php $st = request('status'); @endphp
+                <option value="">All Status</option>
+                @foreach (['pending', 'processing', 'on-hold', 'completed', 'cancelled', 'refunded'] as $opt)
+                    <option value="{{ $opt }}" @selected($st === $opt)>{{ $opt }}</option>
+                @endforeach
+            </select>
+            <input type="date" name="from" value="{{ request('from') }}" class="input" placeholder="From">
+            <input type="date" name="to" value="{{ request('to') }}" class="input" placeholder="To">
+            <input type="text" name="consignment_id" value="{{ request('consignment_id') }}" class="input"
+                placeholder="Consignment ID">
+            <div class="flex gap-2">
+                <input type="text" name="q" value="{{ request('q') }}" class="input w-full"
+                    placeholder="Search (order#, phone, email)">
+                <button class="inline-flex items-center rounded border px-3">Filter</button>
+                @if (request()->query())
+                    <a href="{{ route('orders.index') }}" class="text-sm underline">Clear</a>
+                @endif
+            </div>
+        </form>
 
-            {{-- Total --}}
-            <td class="px-3 py-2 text-right" x-show="visible.total">{{ number_format($o->total,2) }}</td>
+        {{-- Table --}}
+        <div class="overflow-x-auto border rounded">
+            <table class="min-w-full text-sm">
+                <thead class="bg-gray-50 dark:bg-gray-800">
+                    <tr>
+                        <th class="px-3 py-2"><input type="checkbox"
+                                @change="selected = $event.target.checked ? Array.from(document.querySelectorAll('input[name=oid]:checked, input[name=oid]')).map(x=>Number(x.value)) : []">
+                        </th>
+                        <th class="px-3 py-2 text-left">Order</th>
+                        <th class="px-3 py-2 text-left">Site</th>
+                        <th class="px-3 py-2 text-left">Customer</th>
+                        <th class="px-3 py-2 text-left">Status</th>
+                        <th class="px-3 py-2 text-right">Total</th>
+                        <th class="px-3 py-2 text-left">Consignment</th>
+                        <th class="px-3 py-2 text-left">Placed</th>
+                        <th class="px-3 py-2 text-left">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse($orders as $o)
+                        <tr class="border-t">
+                            <td class="px-3 py-2">
+                                <input type="checkbox" name="oid" value="{{ $o->id }}"
+                                    @change="($event.target.checked)?selected.push({{ $o->id }}):selected=selected.filter(i=>i!=={{ $o->id }})">
+                            </td>
+                            <td class="px-3 py-2">
+                                <div class="font-medium">#{{ $o->number ?? ($o->remote_id ?? $o->id) }}</div>
+                                <div class="text-xs text-gray-500 dark:text-gray-400">ID: {{ $o->id }}</div>
+                            </td>
+                            <td class="px-3 py-2">{{ $o->site?->name }}</td>
+                            <td class="px-3 py-2">
+                                <div>{{ $o->customer_name }}</div>
+                                <div class="text-xs text-gray-500 dark:text-gray-400">{{ $o->customer_phone }} ·
+                                    {{ $o->customer_email }}</div>
+                            </td>
+                            <td class="px-3 py-2">{{ $o->status }}</td>
+                            <td class="px-3 py-2 text-right">{{ number_format((float) $o->total, 2) }}</td>
+                            <td class="px-3 py-2 text-xs">
+                                {{ $o->consignment_display ?? '—' }}<br>
+                                <span class="text-gray-500">{{ $o->tracking_display }}</span>
+                            </td>
+                            <td class="px-3 py-2">
+                                {{ optional($o->placed_at)->format('Y-m-d H:i') ?? '—' }}
+                            </td>
 
-            {{-- Customer --}}
-            <td class="px-3 py-2" x-show="visible.customer_name">{{ $o->customer_name }}</td>
-            <td class="px-3 py-2" x-show="visible.customer_phone">{{ $o->customer_phone }}</td>
 
-            {{-- Consignment/Tracking --}}
-            <td class="px-3 py-2" x-show="visible.consignment_id">{{ $o->consignment_id }}</td>
-            <td class="px-3 py-2" x-show="visible.tracking_code">{{ $o->tracking_code }}</td>
+                            <td class="px-3 py-2">
+  <a href="{{ route('orders.invoice',$o) }}" class="inline-flex items-center rounded border px-2 py-1">Invoice</a>
 
-            {{-- Placed --}}
-            <td class="px-3 py-2" x-show="visible.placed_at">{{ optional($o->placed_at)->format('Y-m-d H:i') }}</td>
+  <div class="mt-2 border rounded p-2"
+       x-data="orderNotes({
+         orderId: {{ $o->id }},
+         addUrl: '{{ route('orders.notes.add') }}',
+         listUrl: '{{ route('orders.notes.list', $o) }}',
+         baseUrl: '{{ url('/orders/notes') }}',       // <— update/delete base
+         csrf: '{{ csrf_token() }}',
+         currentUserId: {{ auth()->id() ?? 'null' }}  // <— নিজের/অন্যের নোট চেনার জন্য
+       })">
+    <div class="flex gap-2 mb-2">
+      <button type="button" class="inline-flex items-center rounded border px-2 py-1"
+              :class="tab==='internal' ? 'bg-gray-100 dark:bg-gray-800' : ''"
+              @click="switchTab('internal')">Internal Notes</button>
+      <button type="button" class="inline-flex items-center rounded border px-2 py-1"
+              :class="tab==='customer' ? 'bg-gray-100 dark:bg-gray-800' : ''"
+              @click="switchTab('customer')">Order Notes</button>
+    </div>
 
-            {{-- Actions: inline note --}}
-            <td class="px-3 py-2 text-right">
-              <div class="flex items-center justify-end gap-2">
-                <input type="text" placeholder="Add note & Enter"
-                  class="input w-56"
-                  @keydown.enter.prevent="addNote({{ $o->id }}, $event.target.value); $event.target.value='';"
-                >
-                <button type="button" class="inline-flex items-center rounded border px-2 py-1"
-                  @click="sendSingleToCourier({{ $o->id }}, 'steadfast')">Send</button>
+    <div class="flex gap-2 mb-2">
+      <input x-model="text" class="input w-full" :placeholder="tab==='internal' ? 'Add internal note...' : 'Add order note (customer) ...'">
+      <button class="btn-primary" @click="save()" :disabled="loading">Save</button>
+    </div>
+
+    <template x-if="notes.length===0">
+      <div class="text-xs text-gray-500">No notes.</div>
+    </template>
+
+    <ul class="space-y-1 max-h-48 overflow-auto">
+      <template x-for="n in notes" :key="n.id">
+        <li class="text-xs border-b pb-2">
+          {{-- View mode --}}
+          <div x-show="editingId!==n.id">
+            <div class="flex items-center gap-2">
+              <span class="font-medium" x-text="n.user ?? 'System'"></span>
+              <span class="text-gray-500" x-text="`· ${n.created}`"></span>
+              <template x-if="n.updated && n.updated!==n.created">
+                <span class="text-gray-400">(edited)</span>
+              </template>
+
+              {{-- actions: কেবল নিজের নোট হলে বাটন দেখাই (server-side guard থাকবেই) --}}
+              <div class="ml-auto flex gap-1" x-show="!currentUserId || n.user_id===currentUserId">
+                <button class="rounded border px-1.5 py-0.5" @click="startEdit(n)">Edit</button>
+                <button class="rounded border px-1.5 py-0.5" @click="remove(n)">Delete</button>
               </div>
-            </td>
-          </tr>
-        @endforeach
-      </tbody>
-    </table>
+            </div>
+            <div class="whitespace-pre-wrap mt-0.5" x-text="n.note"></div>
+          </div>
+
+          {{-- Edit mode --}}
+          <div x-show="editingId===n.id">
+            <textarea class="input w-full" rows="2" x-model="editingText"></textarea>
+            <div class="mt-1 flex gap-1">
+              <button class="btn-primary" @click="saveEdit()">Save</button>
+              <button class="rounded border px-2 py-1" @click="cancelEdit()">Cancel</button>
+            </div>
+          </div>
+        </li>
+      </template>
+    </ul>
   </div>
+</td>
 
-  <div>{{ $orders->links() }}</div>
 
-  {{-- Hidden print form --}}
-  <form id="printForm" method="POST" action="{{ route('orders.print') }}" target="_blank" class="hidden">
-    @csrf
-    <input type="hidden" name="selected_ids" id="print_selected_ids">
-    <input type="hidden" name="cols" id="print_cols">
-    <input type="hidden" name="select_all" id="print_select_all" value="0">
-    {{-- pass current filters for select_all case --}}
-    @foreach(request()->query() as $k=>$v)
-      <input type="hidden" name="{{ $k }}" value="{{ $v }}">
-    @endforeach
-  </form>
-</div>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="9" class="px-3 py-6 text-center text-gray-500 dark:text-gray-400">No orders
+                                found.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
+        <div class="mt-3">{{ $orders->withQueryString()->links() }}</div>
+
+        {{-- Quick import buttons per site (optional small helper) --}}
+        <div class="mt-6 p-3 border rounded">
+            <h3 class="font-semibold mb-2">Quick Import (Woo → This DB)</h3>
+            <div class="flex flex-wrap gap-2">
+                @foreach ($sites as $s)
+                    <form method="POST" action="{{ route('sites.import.recent', $s) }}"
+                        onsubmit="return confirm('Import last 7 days from {{ $s->name }}?');">
+                        @csrf
+                        <button class="inline-flex items-center rounded border px-3 py-1">Import recent ·
+                            {{ $s->name }}</button>
+                    </form>
+                @endforeach
+            </div>
+        </div>
+    </div>
+@endsection
 
 @push('scripts')
 <script>
-function ordersIndex(){
-  const COL_KEY='orders.visible.v1';
+function orderNotes({orderId, addUrl, listUrl, baseUrl, csrf, currentUserId}) {
   return {
-    showCols:false,
-    columns: @json($columns),
-    visible: {},
-    selected: [],
+    tab: 'internal',
+    text: '',
+    notes: [],
+    loading: false,
+    editingId: null,
+    editingText: '',
+    currentUserId: currentUserId,
 
-    init(){
-      const saved = localStorage.getItem(COL_KEY);
-      this.visible = saved ? JSON.parse(saved) : Object.keys(this.columns).reduce((m,k)=> (m[k]=true,m),{});
+    async init(){ this.fetchNotes(); },
+    switchTab(t){ this.tab=t; this.fetchNotes(); },
+
+    async fetchNotes(){
+      try{
+        const r = await fetch(`${listUrl}?type=${this.tab}`, {headers: {'Accept':'application/json'}});
+        const j = await r.json();
+        this.notes = j.ok ? j.notes : [];
+      }catch(e){ console.error(e); this.notes=[]; }
     },
-    toggleCol(k){
-      this.visible[k] = !this.visible[k];
-      localStorage.setItem(COL_KEY, JSON.stringify(this.visible));
-    },
-    toggleAll(ev){
-      const check = ev.target.checked;
-      const checkboxes = document.querySelectorAll('tbody input[type=checkbox][x-model="selected"]');
-      // Alpine binds automatically; just set selected to all IDs on page
-      if(check) {
-        this.selected = Array.from(checkboxes).map(cb=>cb.value);
-      } else {
-        this.selected = [];
-      }
-    },
-    async addNote(orderId, note){
+
+    async save(){
+      const note = this.text.trim();
       if(!note) return;
-      const r = await fetch('{{ route('orders.notes.add') }}', {
-        method:'POST',
-        headers:{'Content-Type':'application/json','X-CSRF-TOKEN':'{{ csrf_token() }}'},
-        body: JSON.stringify({order_id:orderId, note})
-      });
-      if(!r.ok){ alert('Note failed'); }
+      this.loading = true;
+      try{
+        const r = await fetch(addUrl, {
+          method: 'POST',
+          headers: {'Content-Type':'application/json','X-CSRF-TOKEN': csrf, 'Accept':'application/json'},
+          body: JSON.stringify({order_id: orderId, type: this.tab, note})
+        });
+        const j = await r.json();
+        if(j.ok){
+          this.notes.unshift(j.note);
+          this.text = '';
+        }else{ alert('Failed to save note'); }
+      }catch(e){ alert('Network error'); }
+      finally{ this.loading=false; }
     },
-    async updateStatus(orderId, status, pushRemote){
-      const r = await fetch(`{{ url('/orders') }}/${orderId}/status`, {
-        method:'PATCH',
-        headers:{'Content-Type':'application/json','X-CSRF-TOKEN':'{{ csrf_token() }}'},
-        body: JSON.stringify({status, push_remote: !!pushRemote})
-      });
-      if(!r.ok){
-        const j = await r.json().catch(()=>({}));
-        alert('Status update failed: '+(j.message||''));
-      }
+
+    startEdit(n){ this.editingId = n.id; this.editingText = n.note; },
+    cancelEdit(){ this.editingId = null; this.editingText = ''; },
+
+    async saveEdit(){
+      const newText = this.editingText.trim();
+      if(!newText) return;
+
+      try{
+        const r = await fetch(`${baseUrl}/${this.editingId}`, {
+          method: 'PATCH',
+          headers: {'Content-Type':'application/json','X-CSRF-TOKEN': csrf, 'Accept':'application/json'},
+          body: JSON.stringify({note: newText})
+        });
+        if(r.status===403){ alert('You cannot edit this note.'); return; }
+        const j = await r.json();
+        if(j.ok){
+          const idx = this.notes.findIndex(x=>x.id===this.editingId);
+          if(idx>-1) this.notes[idx] = j.note;
+          this.cancelEdit();
+        }else{
+          alert('Failed to update note');
+        }
+      }catch(e){ alert('Network error'); }
     },
-    async sendSelectedToCourier(slug){
-      if(this.selected.length===0){ alert('No orders selected'); return; }
-      const r = await fetch('{{ route('shipments.send') }}', {
-        method:'POST',
-        headers:{'Content-Type':'application/json','X-CSRF-TOKEN':'{{ csrf_token() }}'},
-        body: JSON.stringify({courier_slug: slug, order_ids: this.selected.map(Number)})
-      });
-      if(!r.ok){ alert('Courier send failed'); return; }
-      location.reload();
-    },
-    async sendSingleToCourier(orderId, slug){
-      const r = await fetch(`{{ url('/shipments') }}/${orderId}/send`, {
-        method:'POST',
-        headers:{'Content-Type':'application/json','X-CSRF-TOKEN':'{{ csrf_token() }}'},
-        body: JSON.stringify({courier_slug: slug})
-      });
-      if(!r.ok){ alert('Courier send failed'); return; }
-      location.reload();
-    },
-    openPrint(){
-      const f = document.getElementById('printForm');
-      document.getElementById('print_selected_ids').value = JSON.stringify(this.selected.map(Number));
-      // current visible columns only
-      const cols = Object.keys(this.columns).filter(k=>this.visible[k]).join(',');
-      document.getElementById('print_cols').value = cols;
-      f.submit();
+
+    async remove(n){
+      if(!confirm('Delete this note?')) return;
+      try{
+        const r = await fetch(`${baseUrl}/${n.id}`, {
+          method: 'DELETE',
+          headers: {'X-CSRF-TOKEN': csrf, 'Accept':'application/json'}
+        });
+        if(r.status===403){ alert('You cannot delete this note.'); return; }
+        const j = await r.json();
+        if(j.ok){
+          this.notes = this.notes.filter(x=>x.id!==n.id);
+        }else{
+          alert('Failed to delete');
+        }
+      }catch(e){ alert('Network error'); }
     }
   }
 }
 </script>
 @endpush
-@endsection
+

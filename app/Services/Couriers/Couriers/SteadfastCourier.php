@@ -37,4 +37,11 @@ class SteadfastCourier
         $resp = Http::withHeaders($this->headers())->post($url, ['data' => $items]);
         return $resp->throw()->json();
     }
+    public function statusByCid(string|int $cid): array
+{
+    $url = $this->base()."/status_by_cid/{$cid}";
+    return \Illuminate\Support\Facades\Http::withHeaders($this->headers())
+        ->get($url)->throw()->json();
+}
+
 }

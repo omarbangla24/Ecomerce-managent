@@ -142,5 +142,13 @@ class ManualOrderController extends Controller
                 ->route('sites.index') // চাইলে order show পেজে নিন
                 ->with('success', 'Manual order created under selected site.');
         });
+        event(new \App\Events\OrderCreated($order));
+$district = \App\Support\Geo\BdDistrict::detect($data['shipping_address'] ?? null);
+$order = Order::create([
+  // ...
+  'district' => $district,
+  // ...
+]);
+
     }
 }

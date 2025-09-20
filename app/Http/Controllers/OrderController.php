@@ -9,34 +9,26 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OrderController extends Controller
 {
-    public function index(Request $request)
+     public function index(Request $request)
     {
-        $q = Order::query()->with('site');
+        $filters = [
+            'site_id'       => $request->integer('site_id') ?: null,
+            'status'        => $request->get('status'),
+            'consignment_id'=> $request->get('consignment_id'),
+            'from'          => $request->get('from'),
+            'to'            => $request->get('to'),
+            'search'        => $request->get('q'),
+        ];
 
-        // Filters
-        if ($siteId = $request->query('site_id'))       $q->where('site_id', $siteId);
-        if ($status = $request->query('status'))        $q->where('status', $status);
-        if ($cid = $request->query('consignment_id'))   $q->where('consignment_id', 'like', "%$cid%");
-        if ($search = $request->query('search')) {
-            $q->where(function($qq) use ($search){
-                $qq->where('number', 'like', "%$search%")
-                   ->orWhere('customer_name', 'like', "%$search%")
-                   ->orWhere('customer_phone', 'like', "%$search%")
-                   ->orWhere('customer_email', 'like', "%$search%");
-            });
-        }
-        // Date range (placed_at)
-        if ($from = $request->query('from')) $q->whereDate('placed_at', '>=', $from);
-        if ($to   = $request->query('to'))   $q->whereDate('placed_at', '<=', $to);
+        $orders = Order::with(['site'])
+            ->filter($filters)             // Order.php এ আগেই স্কোপ দিয়েছি
+            ->orderByDesc('placed_at')
+            ->orderByDesc('id')
+            ->paginate(20);
 
-        $orders = $q->orderByDesc('placed_at')->paginate(50)->withQueryString();
+        $sites = Site::orderBy('name')->get(['id','name']);
 
-        // UI data
-        $sites   = Site::orderBy('name')->get(['id','name']);
-        $columns = $this->defaultColumns(); // server default; UI-তে localStorage এ টগল হবে
-        $statuses = $this->statusOptions(); // Woo map (Phase-1/Service ধরে)
-
-        return view('orders.index', compact('orders','sites','columns','statuses'));
+        return view('orders.index', compact('orders','sites','filters'));
     }
 
     public function exportCsv(Request $request): StreamedResponse
