@@ -11,6 +11,7 @@
            px-3 py-2 outline-none ring-0
            focus:border-blue-500 dark:focus:border-blue-400;
   }
+  
 
   .label {
     @apply block font-medium mb-1 text-gray-800 dark:text-gray-200;

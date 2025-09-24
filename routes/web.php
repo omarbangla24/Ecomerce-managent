@@ -16,7 +16,7 @@ use App\Http\Controllers\OrderBulkController;
 use App\Http\Controllers\SavedViewController;
 use App\Http\Controllers\Webhooks\WooWebhookController;
 use App\Http\Controllers\SiteSyncController; // <-- add this
-
+use App\Http\Controllers\LabelController;
 
 Route::get('/', fn () => view('welcome'));
 
@@ -31,7 +31,14 @@ Route::get('/orders/{order}/notes', [OrderActionController::class, 'list'])->nam
 // নতুন দুইটা:
 Route::patch('/orders/notes/{note}', [OrderActionController::class, 'updateNote'])->name('orders.notes.update');
 Route::delete('/orders/notes/{note}', [OrderActionController::class, 'deleteNote'])->name('orders.notes.delete');
+// Manage saved label templates (optional UI)
+    Route::get('/labels', [LabelController::class,'index'])->name('labels.index');
+    Route::post('/labels', [LabelController::class,'store'])->name('labels.store');
+    Route::patch('/labels/{labelTemplate}', [LabelController::class,'update'])->name('labels.update');
+    Route::delete('/labels/{labelTemplate}', [LabelController::class,'destroy'])->name('labels.destroy');
 
+    // Bulk print labels for selected orders
+    Route::post('/orders/labels/print', [LabelController::class,'print'])->name('orders.labels.print');
 
     // Quick import from Woo (per site)
 Route::post('/sites/{site}/import-recent', [SiteSyncController::class, 'importRecent'])
